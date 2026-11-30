@@ -432,9 +432,14 @@ class AtmosphericDrift {
             return descentRate * duration;
         }
 
+        const adjustedDescentRate = Math.abs(descentRate);
+        if (adjustedDescentRate <= 0.0) {
+            console.debug(`Cannot use the provided descent rate: ${descentRate}`);
+            return altitude;
+        }
+
         let windSpeed = -1.0;
         let windDirection = -1.0;
-        let adjustedDescentRate = Math.abs(descentRate);
 
         // Identify an altitude band containing the target altitude with adjacent data
         // since cubic spline interpolation requires four data points.
@@ -467,7 +472,7 @@ class AtmosphericDrift {
             descentDistance = altitude;
 
             // Adjust duration to match the reduced descent distance.
-            adjustedDuration = adjustedDescentRate / descentDistance;
+            adjustedDuration = descentDistance / adjustedDescentRate;
         }
 
         // The movement function expects a distance in meters, so convert the wind speed
