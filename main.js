@@ -1,8 +1,8 @@
 import { GeoLocation, feetToMeters, metersToFeet, moveAlongBearing, distanceBetweenLocations, bearingBetweenLocations } from "./geo.js";
 import { saveLandingScatter, saveFlightScatter, saveGroundPaths } from "./kml.js";
-import { LaunchTimeData, LaunchSimulationData, DescentData, LaunchLocationData } from "./launch.js";
+import { LaunchTimeData, LaunchSimulationData, LaunchLocationData } from "./launch.js";
 import { WeathercockWindData } from "./wind.js";
-import { getWindPredictionData, getOpenMeteoWindPredictionData, getWindBandPercentage, getAverageWindSpeed, getAverageWindDirection, driftWithWind } from "./wind.js";
+import { getOpenMeteoWindPredictionData } from "./wind.js";
 import { getHourColor } from "./map_colors.js";
 
 import { driftSimulation } from './drift_simulation.js';
@@ -21,7 +21,6 @@ const waiverAltitudeId = 'waiver_altitude';
 const launchSiteNameElement = document.getElementById('launch_site_name');
 const launchSiteLatitudeElement = document.getElementById('launch_site_latitude');
 const launchSiteLongitudeElement = document.getElementById('launch_site_longitude');
-const launchSiteElevationElement = document.getElementById('launch_site_elevation');
 const waiverLatitudeElement = document.getElementById(waiverLatitudeId);
 const waiverLongitudeElement = document.getElementById(waiverLongitudeId);
 const waiverRadiusElement = document.getElementById(waiverRadiusId);
@@ -166,88 +165,6 @@ function getLaunchSiteLocation() {
     return new GeoLocation(latitude, longitude);
 }
 
-/**
- * Request an updated value from OpenElevation. Save to our database if successfull.
- * @param {string} latitude - String representation of the launch site's latitude coordinate.
- * @param {string} longitude - String representation of the launch site's lonititude coordinate.
- * @param {string} launchSiteName - Name of the launch site to be used for updating the database.
- * @returns {number} Elevation of the launch site.
- */
-function requestLaunchSiteElevation(latitude, longitude, launchSiteName) {
-    if (null == launchSiteName) {
-        console.debug('Cannot update elevation without a valid launch site name.');
-        return 0;
-    } else if (launchSiteName.length <= 0) {
-        console.debug('Cannot update elevation with a blank launch site name.');
-        return 0;
-    }
-
-    // Generate a query URL for the Open Elevation API.  Limiting the coordinate
-    // floating resolution since some requests were timing out.
-    let launchSiteLatitude = parseFloat(latitude);
-    if (isNaN(launchSiteLatitude)) {
-        return;
-    }
-    if (launchSiteLatitude < -90 || launchSiteLatitude > 90) {
-        launchSiteLatitude = 0.0;
-    } else {
-        launchSiteLatitude = parseFloat(launchSiteLatitude.toFixed(5));
-    }
-
-    let launchSiteLongitude = parseFloat(longitude);
-    if (isNaN(launchSiteLongitude)) {
-        return;
-    }
-    if (launchSiteLongitude < -180 || launchSiteLongitude > 180) {
-        launchSiteLongitude = 0.0;
-    } else {
-        launchSiteLongitude = parseFloat(launchSiteLongitude.toFixed(5));
-    }
-
-    const elevationPromise = fetch(`https://api.open-elevation.com/api/v1/lookup?locations=${launchSiteLatitude},${launchSiteLongitude}`);
-
-    elevationPromise
-        .then((response) => {
-            if (!response.ok) {
-                throw new Error(`Elevation response status: ${response.status}`);
-            }
-            return response.json();
-        })
-        .then((data) => {
-            if (data.results.length > 0) {
-                launchSiteElevationElement.value = data.results[0].elevation;
-
-                if (null != dbLaunchSites) {
-                    // Begin the save process now that we have all the launch site's data
-                    const objectStore = dbLaunchSites.transaction('DriftCast_Sites', 'readwrite').objectStore('DriftCast_Sites');
-            
-                    const launchSiteRequest = objectStore.get(launchSiteName);
-            
-                    launchSiteRequest.onsuccess = () => {
-                        // Elevation is provided in meters, but all of our calculations expect feet
-                        launchSiteRequest.result.elevation = metersToFeet(data.results[0].elevation);
-            
-                        const updateElevationRequest = objectStore.put(launchSiteRequest.result);
-                        
-                        updateElevationRequest.onsuccess = () => {
-                            console.log(`Updated ${launchSiteName} elevation to ${launchSiteRequest.result.elevation}`);
-                        };
-            
-                        updateElevationRequest.onerror = () => {
-                            console.error(`An error occurred while saving elevation for ${launchSiteName}`);
-                        };
-                    };
-                } else {
-                    console.debug(`Obtained an elevation ${launchSiteElevationElement.value} for ${launchSiteName}, but the database has not been loaded.`);
-                }
-            }
-        })
-        .catch(error => {
-            console.debug(`An error occurred while fetching elevation data. ${error.message}`);
-        });
-
-}
-
 /* Helper to reset all elements associated with the launch site selector. */
 function clearLaunchSiteSelector() {
     launchSiteNames = [];
@@ -355,8 +272,7 @@ function saveLaunchSiteToDb() {
         wavierRadius = 0.0;
     }
 
-    // Altitude and Elevation are hidden fields, so they should always have valid values
-    const launchSiteElevation = parseInt(launchSiteElevationElement.value);
+    // Altitude is a hidden field, so it should always have a valid value
     const waiverAltitude = parseInt(waiverAltitudeElement.value.replaceAll(',', ''));
 
     // Begin the save process now that we have all the launch site's data
@@ -365,7 +281,7 @@ function saveLaunchSiteToDb() {
         name: launchSiteName,
         latitude: launchSiteLocation.latitude,
         longitude: launchSiteLocation.longitude,
-        elevation: launchSiteElevation,
+        elevation: -1,
         waiver_latitude: waiverLatitude,
         waiver_longitude: waiverLongitude,
         waiver_altitude: waiverAltitude,
@@ -481,7 +397,6 @@ function updateLaunchSiteUI(newStatus) {
         waiverLongitudeElement.value = '';
         waiverRadiusElement.value = '';
         waiverAltitudeElement.value = '';
-        launchSiteElevationElement.value = -1;
 
         // Allow the user to Save the new launch site or cancel out
         launchSiteCancelButton.hidden = false;
@@ -529,7 +444,6 @@ function updateLaunchSiteDisplay(dbCursor) {
     launchSiteNameElement.value = dbCursor.name;
     launchSiteLatitudeElement.value = dbCursor.latitude;
     launchSiteLongitudeElement.value = dbCursor.longitude;
-    launchSiteElevationElement.value = dbCursor.elevation;
 
     // Switch to default display if waiver data has not been saved.
     if (isNaN(dbCursor.waiver_latitude)) {
@@ -771,7 +685,7 @@ function updateDriftResultTable(launchList) {
  */
 window.onload = () => {
     // Print a version into the log to help keep track between iterations.
-    console.log('GPS DriftCast 1.4');
+    console.log('GPS DriftCast 1.4.1');
 
     let launchDate = new Date();
     let launchStartHour = launchDate.getHours();
@@ -932,20 +846,6 @@ window.onload = () => {
                 // Switch the UI to a static display now that the launch site was saved
                 updateLaunchSiteUI(LaunchSiteStatus.INACTIVE);
             }
-
-            let launchSiteElevation = parseInt(launchSiteElevationElement.value);
-
-            // Request an elevation lookup when it is set to the default -1.0 value
-            if (launchSiteElevation < 0) {
-                const launchSiteLocation = getLaunchSiteLocation();
-                if (null != launchSiteLocation) {
-                    requestLaunchSiteElevation( launchSiteLatitudeElement.value,
-                                                launchSiteLongitudeElement.value,
-                                                launchSiteName);
-                } else {
-                    console.debug('Unable to request launch site elevation without valid coordinates.');
-                }
-            }
         } else {
             // The user is editing an existing launch site
             let launchSiteLatitude = parseFloat(launchSiteLatitudeElement.value);
@@ -1064,18 +964,6 @@ window.onload = () => {
                 .get(changeEvent.target.value)
                 .onsuccess = (dbEvent) => {
                     updateLaunchSiteDisplay(dbEvent.target.result);
-
-                    // Check if the database contains a default value for this launch site's elevation
-                    if (dbEvent.target.result.elevation < 0) {
-                        const launchSiteLocation = getLaunchSiteLocation();
-                        if (null != launchSiteLocation) {
-                            requestLaunchSiteElevation( dbEvent.target.result.latitude,
-                                                        dbEvent.target.result.longitude,
-                                                        dbEvent.target.result.name);
-                        } else {
-                            console.debug('Unable to request launch site elevation without valid coordinates.');
-                        }
-                    }
                 };
         }
     });
@@ -1172,7 +1060,6 @@ window.onload = () => {
         }
 
         // Calculate new drift and landing results
-        // launchSimulationList = await calculateLandingPlots();
         launchSimulationList = await requestOpenMeteoWind();
         if (launchSimulationList.length > 0) {
             // No need to continue showing our text feedback now that results are ready.
@@ -1595,286 +1482,5 @@ async function requestOpenMeteoWind() {
         }
     });
 
-    return simulationList;
-}
-
-/**
- * Pulls all launch and rocket data provided though our UI elements. Wind forecasts
- * are obtained for each hour of the launch's duration. Rocket landing locations are
- * calculated utilizing all of the previously described information.
- * @returns {Array.<LaunchSimulationData>} A list of launch simulation data objects.
- */
-async function calculateLandingPlots() {
-    // Start with an empty array to be filled with simulation data objects later
-    const simulationList = [];
-
-    const launchTimes = new LaunchTimeData( launchDateElement.value,
-                                            startTimeElement.value,
-                                            endTimeElement.value);
-
-    // Verify the launch hour offsets are within our expectations
-    if ((launchTimes.endHour < launchTimes.startHour) && (launchTimes.endHour > 0)) {
-        window.alert('The launch cannot end before it starts.');
-        return simulationList;
-    }
-    if (launchTimes.startHourOffset < -24) {
-        window.alert('Wind speeds older than 24 hours are not available.');
-        return simulationList;
-    }
-    if (launchTimes.endHourOffset > 380) {
-        window.alert('Cannot forecast more than 380 hours into the future.');
-        return simulationList;
-    }
-
-    // Verify expected rocket altitudes are valid numbers
-    const rocketApogee = parseInt(apogeeAltitudeElement.value.replaceAll(',', ''));
-    if (isNaN(rocketApogee)) {
-        window.alert(`Apogee is not a valid number: ${rocketApogee}.`);
-        return simulationList;
-    }
-    if (rocketApogee <= 0) {
-        window.alert(`Apogee is not a valid height above ground: ${rocketApogee}.`);
-    }
-
-    let weathercockData = [];
-    const applyWeathercockAdjustment = loadWeathercockData(weathercockData);
-
-    // Default to using the launch site's location for our apogee position
-    const launchLocation = getLaunchSiteLocation();
-    if (null == launchLocation) {
-        window.alert('Unable to get wind forecast without valid launch site coordinates.');
-        return simulationList;
-    }
-
-    // Get the rocket's decent rate under the main parachute
-    const mainDescentRate = parseFloat(mainDescentRateElement.value);
-    if (isNaN(mainDescentRate) || mainDescentRate <= 0.0) {
-        console.debug(`Unable to calculate drift distance with an invalid main decent rate: ${mainDescentRate}`);
-        return simulationList;
-    }
-
-    // Load the rocket's recovery data
-    let usingDualDeployoment = dualDeployElement.checked;
-    let mainDeployAltitude = -1;
-    let drogueDecentRate = mainDescentRate;
-
-    if (usingDualDeployoment) {
-        // Ensure the values are positive
-        mainDeployAltitude = Math.abs(parseInt(mainEventAltitudeElement.value.replaceAll(',', '')));
-        drogueDecentRate = Math.abs(parseInt(drogueDecentRateElement.value));
-
-        if (isNaN(mainDeployAltitude)) {
-            window.alert(`Secondary deployment altitude is invalid: ${mainDeployAltitude}`);
-            usingDualDeployoment = false;
-        } else if (isNaN(drogueDecentRate)) {
-            window.alert(`Defaulting to single deployment due to an invalid drogue decent rate: ${drogueDecentRate}`);
-            usingDualDeployoment = false;
-        }
-
-        if (mainDeployAltitude > rocketApogee) {
-            window.alert(`Defaulting to single deployment since second deployment ${mainDeployAltitude} is higher than apogee ${rocketApogee}`);
-            usingDualDeployoment = false;
-        } else if (0 == mainDeployAltitude) {
-            window.alert(`Defaulting to single deployment since second deployment is set at ground level.`);
-            usingDualDeployoment = false;
-        } else if (0 == drogueDecentRate) {
-            window.alert(`Defaulting to single deployment since drogue decent rate is 0.`);
-            usingDualDeployoment = false;
-        }
-
-        if (!usingDualDeployoment) {
-            // Reset to default values ensuring only single deployment is utilized
-            mainDeployAltitude = -1;
-            drogueDecentRate = mainDescentRate;
-        }
-    }
-
-    for (let currentOffset = launchTimes.startHourOffset; currentOffset <= launchTimes.endHourOffset; ++currentOffset ) {
-        // // Obtain a wind prediction for the current time
-        let windForecast = await getWindPredictionData(launchLocation, currentOffset);
-        if (null == windForecast || 0 == windForecast.length) {
-            console.debug(`Failed to obtain a wind forecast for hour offset ${currentOffset} at ${launchLocation.latitude}, ${launchLocation.longitude}`);
-            continue;
-        }
-
-        // Default apogee location to the launch site assuming no weathercocking
-        let rocketLocation = launchLocation.getCopy();
-
-        // Grab the most accurate launch site elevation currently available
-        let launchSiteElevation = parseInt(launchSiteElevationElement.value);
-        if (isNaN(launchSiteElevation) || launchSiteElevation < 0) {
-            launchSiteElevation = windForecast.groundElevation;
-        }
-
-        ////////////////////////////////////////////////////////////////////////////////
-        // TO-DO: I'm really confused about the wind averaging logic used here.  Not
-        //        sure why it is set to a limited range of array entries rather than
-        //        iterating up to the anticipated apogee.
-        ////////////////////////////////////////////////////////////////////////////////
-        let groundWindDirection = 0.0;
-        let groundWindSpeed = 0.0;
-
-        // Defaulting to one for Open-Meteo model
-        let altitudeCount = 1;
-        if ('RAP' == windForecast.model) {
-            if (rocketApogee <= 1000) {
-                altitudeCount = 2;
-            } else {
-                altitudeCount = 4;
-            }
-        }
-
-        if (altitudeCount >= windForecast.windData.length) {
-            console.debug(`Weathercocking expected ${altitudeCount} entries but only found ${windForecast.windData.length}.`);
-            altitudeCount = windForecast.windData.length;
-        }
-
-        for (let windIndex = 0; windIndex < altitudeCount; ++windIndex) {
-            groundWindDirection += windForecast.windData[windIndex].windDirection;
-            groundWindSpeed += windForecast.windData[windIndex].windSpeed;
-        }
-
-        // Average the wind direction
-        groundWindDirection = groundWindDirection / altitudeCount;
-
-        // Average the wind speeds and convert to MPH to compare with user supplied values
-        groundWindSpeed = Math.round((groundWindSpeed / altitudeCount) * 1.15078);
-
-        ////////////////////////////////////////////////////////////////////////////////
-        // TO-DO: The original GPS DriftCast presents this value to the user. We do not
-        //        have anywhere to put it right now. Might be useful information.
-        ////////////////////////////////////////////////////////////////////////////////
-        //averageSurfaceWindDir = averageWeathercockDirection
-        
-        ////////////////////////////////////////////////////////////////////////////////
-        // TO-DO: Also need to add some sort of warning indicator when predicted wind
-        //        speed at ground level exceeds safetly limits.
-        ////////////////////////////////////////////////////////////////////////////////
-
-        let rocketAltitude = rocketApogee;
-        if (applyWeathercockAdjustment) {
-            // Adjust our apogee location according to the provided weathercocking data
-            rocketAltitude = weathercockAdjustment(rocketLocation, groundWindDirection, groundWindSpeed, weathercockData);
-            
-            // Default to the user supplied apogee if not obtained from weathercock data
-            if (rocketAltitude <= 0) {
-                rocketAltitude = rocketApogee;
-            }
-        }
-
-        ////////////////////////////////////////////////////////////////////////////////
-        // Drifting calulations begin.
-        ////////////////////////////////////////////////////////////////////////////////
-
-        // Identify the altitude range the rocket's apogee fits within
-        let windIndex = 1;
-        for (; windIndex < windForecast.windData.length; ++windIndex) {
-            if (windForecast.windData[windIndex].altitude >= rocketAltitude) {
-                break;
-            }
-        }
-
-        if (windForecast.windData.length == windIndex) {
-            console.debug(`Failed to find a match for altitude ${rocketAltitude} within the ${windIndex} forecast entries.`);
-            continue;
-        }
-
-        // All following logic assumes our index refers to the current wind band's floor
-        --windIndex;
-
-        // Initialize the descent rate depending on whether dual deployment mode is enabled
-        let currentDescentRate = usingDualDeployoment ? drogueDecentRate : mainDescentRate;
-
-        // Create a list describing each step of the rocket's descent.
-        const descentList = [];
-
-        // Start with apogee
-        let windBandPercentage = getWindBandPercentage(rocketAltitude, windForecast.windData, windIndex);
-        let windSpeed = getAverageWindSpeed(windBandPercentage, windForecast.windData, windIndex);
-        let windDirection = getAverageWindDirection(windBandPercentage, windForecast.windData, windIndex);
-        descentList.push(new DescentData(rocketAltitude, currentDescentRate, windSpeed, windDirection));
-        
-        // Now iterate backward through wind bands adding to our descent list for each
-        for (; windIndex >= 0; --windIndex) {
-            // Should never encounter inverted altitudes
-            let descentDistance = windForecast.windData[windIndex + 1].altitude - windForecast.windData[windIndex].altitude;
-            if (descentDistance <= 0) {
-                console.debug(`Altitude ${windForecast.windData[windIndex].altitude} is not less than ${windForecast.windData[windIndex + 1].altitude}.`);
-                rocketAltitude = windForecast.windData[windIndex].altitude;
-                continue;
-            }
-
-            // Check if a second deployment should occur
-            if (windForecast.windData[windIndex].altitude == mainDeployAltitude) {
-                // Replacing the wind band's definition with main parachute deployment
-                descentList.push(new DescentData(   mainDeployAltitude,
-                                                    mainDescentRate,
-                                                    windForecast.windData[windIndex].windSpeed,
-                                                    windForecast.windData[windIndex].windDirection));
-                currentDescentRate = mainDescentRate;
-                continue;
-            } else if (windForecast.windData[windIndex].altitude < mainDeployAltitude && windForecast.windData[windIndex + 1].altitude > mainDeployAltitude) {
-                // Linearly interpolate wind values from this band
-                windBandPercentage = getWindBandPercentage(mainDeployAltitude, windForecast.windData, windIndex);
-                windSpeed = getAverageWindSpeed(windBandPercentage, windForecast.windData, windIndex);
-                windDirection = getAverageWindDirection(windBandPercentage, windForecast.windData, windIndex);
-                descentList.push(new DescentData(mainDeployAltitude, mainDescentRate, windSpeed, windDirection));
-                currentDescentRate = mainDescentRate;
-            }
-
-            descentList.push(new DescentData(   windForecast.windData[windIndex].altitude,
-                                                currentDescentRate,
-                                                windForecast.windData[windIndex].windSpeed,
-                                                windForecast.windData[windIndex].windDirection));
-        }
-
-        if (descentList.length < 2) {
-            // No need to continue if no descent data was generated
-            console.debug(`List of descent data is too short.  ${descentList.length}`);
-            continue;
-        }
-
-        // Reset our descent rate to the apogee's value
-        currentDescentRate = descentList[0].descentRate;
-
-        // Create an object to hold this simulation's results now that we have some data
-        const launchSimulation = new LaunchSimulationData(launchSiteElevation,
-                                                    launchTimes.launchDate.getHours() + currentOffset - launchTimes.startHourOffset,
-                                                    groundWindSpeed,
-                                                    groundWindDirection,
-                                                    windForecast.model);
-
-        // Begin by adding the launch site and apogee
-        launchSimulation.addLaunchPathPoint(0, launchLocation);
-        launchSimulation.addLaunchPathPoint(rocketAltitude, rocketLocation);
-
-        for (let x = 1; x < descentList.length; ++x) {
-            // Get the average wind conditions between this and the previous altitude
-            windSpeed = (descentList[x].windSpeed + descentList[x - 1].windSpeed) / 2.0;
-            let descentDistance = descentList[x - 1].altitude - descentList[x].altitude;
-
-            windDirection = descentList[x].windDirection + descentList[x - 1].windDirection;
-            if (Math.abs(descentList[x - 1].windDirection - descentList[x].windDirection) < 180.0) {
-                windDirection /= 2.0;;
-            } else {
-                // Ensure the average remains in a northerly direction
-                windDirection = (windDirection - 360.0) / 2.0;
-                if (windDirection < 0.0) {
-                    windDirection += 360.0;
-                }
-            }
-    
-            driftWithWind(rocketLocation, windSpeed, windDirection, currentDescentRate, descentDistance);
-
-            // Add this to our simulation data before continuing the decent
-            launchSimulation.addLaunchPathPoint(descentList[x].altitude, rocketLocation);
-
-            // Update the descent rate with this altitude's value
-            currentDescentRate = descentList[x].descentRate;
-        }
-
-        // Add this completed simulation to the list
-        simulationList.push(launchSimulation);
-    }
     return simulationList;
 }

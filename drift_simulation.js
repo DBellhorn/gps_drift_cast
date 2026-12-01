@@ -1,8 +1,6 @@
-import { DescentData, LaunchSimulationData, LaunchLocationData } from './launch.js';
+import { LaunchSimulationData, LaunchLocationData } from './launch.js';
 import { RocketBase } from './rocket.js';
 import { WindForecastData, AtmosphericDrift } from './wind.js';
-
-import { getWindBandPercentage, getAverageWindSpeed, getAverageWindDirection, driftWithWind } from "./wind.js";
 
 /**
  * Simulate the rocket's descent path from apogee along a spline defined by the provided winds at altitude.

@@ -406,96 +406,6 @@ class LaunchSimulationData {
     }
 }
 
-/* Contains data defining descent conditions at a particular altitude. */
-class DescentData {
-    /**
-     * The altitude (in feet) where this wind is located.
-     * @private
-     * @type {number}
-     */
-    #altitude = 0;
-
-    /**
-     * Direction of the wind (degrees from 0 North).
-     * @private
-     * @type {number}
-     */
-    #descentRate = 0;
-
-    /**
-     * The speed of the wind (in MPH).
-     * @private
-     * @type {number}
-     */
-    #windSpeed = 0;
-
-    /**
-     * Direction of the wind (degrees from 0 North).
-     * @private
-     * @type {number}
-     */
-    #windDirection = 0;
-
-    /**
-     * Initializes all the descent data values to those provided.
-     * @param {number} alt - Altitude (feet) where this descent occurs.
-     * @param {number} rate - Speed at which the rocket will descend (ft/s).
-     * @param {number} speed - Wind speed (knots).
-     * @param {number} dir - Wind direction (degrees from 0 north).
-     * @throws {TypeError} Invalid alt/speed/dir.
-     */
-    constructor(alt, rate, speed, dir) {
-        // Verify the provided values are all valid numbers
-        if (isNaN(alt)) throw new TypeError(`Invalid wind altitude: ${alt}`);
-        if (isNaN(rate)) throw new TypeError(`Invalid descent rate: ${rate}`);
-        if (isNaN(speed)) throw new TypeError(`Invalid wind speed: ${speed}`);
-        if (isNaN(dir)) throw new TypeError(`Invalid wind direction: ${dir}`);
-
-        this.#altitude = alt;
-        this.#descentRate = rate;
-        this.#windSpeed = speed;
-        this.#windDirection = dir;
-    }
-
-    /**
-     * Get the altitude (feet) where this descent occurs.
-     * @type {number}
-     */
-    get altitude() {
-        return this.#altitude;
-    }
-
-    /**
-     * Get the descent rate (ft/s) at this altitude.
-     * @type {number}
-     */
-    get descentRate() {
-        return this.#descentRate;
-    }
-
-    /**
-     * Get the wind speed (knots) at this altitude.
-     * @type {number}
-     */
-    get windSpeed() {
-        return this.#windSpeed;
-    }
-
-    /**
-     * Get the wind direction (degrees from 0 north) at this altitude.
-     * @type {number}
-     */
-    get windDirection() {
-        return this.#windDirection;
-    }
-}
-
-
-
-
-
-
-
 /* Stores all data related to the launch site location. */
 class LaunchLocationData {
     /**
@@ -579,4 +489,4 @@ class LaunchLocationData {
     }
 }
 
-export { LaunchTimeData, LaunchPathPoint, LaunchSimulationData, DescentData, LaunchLocationData };
+export { LaunchTimeData, LaunchPathPoint, LaunchSimulationData, LaunchLocationData };
